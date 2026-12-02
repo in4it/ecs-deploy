@@ -35,6 +35,7 @@ var jwtSigningMethod = jwt.SigningMethodHS256
 type SAML struct {
 	idpMetadataURL    *url.URL
 	sp                saml.ServiceProvider
+	key               *rsa.PrivateKey
 	AllowIDPInitiated bool
 	TimeFunc          func() time.Time
 }
@@ -90,9 +91,10 @@ func newSAML(strIdpMetadataURL string, X509KeyPair, keyPEMBlock []byte) (*SAML, 
 		http.DefaultClient,
 		idpMetadataURL)
 
+	s.key = keyPair.PrivateKey.(*rsa.PrivateKey)
 	samlSP, _ := samlsp.New(samlsp.Options{
 		URL:         *rootURL,
-		Key:         keyPair.PrivateKey.(*rsa.PrivateKey),
+		Key:         s.key,
 		Certificate: keyPair.Leaf,
 		IDPMetadata: idpMetadata,
 	})
@@ -177,7 +179,7 @@ func (s *SAML) samlInitHandler(c *gin.Context) {
 	}
 	relayState := base64.URLEncoding.EncodeToString(randomBytes(42))
 
-	secretBlock := x509.MarshalPKCS1PrivateKey(s.sp.Key)
+	secretBlock := x509.MarshalPKCS1PrivateKey(s.key)
 	state := jwt.New(jwtSigningMethod)
 	claims := state.Claims.(jwt.MapClaims)
 	claims["id"] = req.ID
@@ -236,7 +238,7 @@ func (s *SAML) getPossibleRequestIDs(c *gin.Context) []string {
 			ValidMethods: []string{jwtSigningMethod.Name},
 		}
 		token, err := jwtParser.Parse(cookie.Value, func(t *jwt.Token) (interface{}, error) {
-			secretBlock := x509.MarshalPKCS1PrivateKey(s.sp.Key)
+			secretBlock := x509.MarshalPKCS1PrivateKey(s.key)
 			return secretBlock, nil
 		})
 		if err != nil || !token.Valid {
